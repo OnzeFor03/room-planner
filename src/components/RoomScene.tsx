@@ -134,7 +134,7 @@ function OpeningMesh({
             opacity={0.42}
           />
         </mesh>
-      ) : (
+      ) : opening.kind === "passage" ? null : (
         <mesh castShadow>
           <boxGeometry args={[opening.widthM, opening.heightM, depth]} />
           <meshStandardMaterial

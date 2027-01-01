@@ -38,7 +38,7 @@ export type CatalogItem = {
 
 export type Opening = {
   id: string;
-  kind: "window" | "door" | "radiator";
+  kind: "window" | "door" | "radiator" | "passage";
   wall: WallId;
   offset: number;
   widthM: number;

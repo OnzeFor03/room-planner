@@ -175,13 +175,15 @@ export function roomWarnings(room: AptRoom): LayoutWarning[] {
   }
 
   for (const opening of room.analysis.openings) {
+    const passage = opening.kind === "door" || opening.kind === "passage";
     const swing = opening.kind === "door" ? openingBand(room, opening.wall, opening.offset, opening.widthM, opening.widthM) : null;
-    const block = openingBand(room, opening.wall, opening.offset, opening.widthM, opening.kind === "door" ? 0.45 : 0.38);
+    const block = openingBand(room, opening.wall, opening.offset, opening.widthM, passage ? 0.45 : 0.38);
     for (const entry of solids) {
       if (swing && overlaps(entry.box, swing, 0)) {
         warnings.push({ kind: "swing", text: `${entry.item.name} хаалганы нээгдэх зайг хааж байна.` });
       } else if (overlaps(entry.box, block, 0)) {
         if (opening.kind === "door") warnings.push({ kind: "door", text: `${entry.item.name} хаалгыг хааж байна.` });
+        if (opening.kind === "passage") warnings.push({ kind: "door", text: `${entry.item.name} нээлттэй гарцыг хааж байна.` });
         if (opening.kind === "window" && itemHeightM(entry.item) > opening.sillM + 0.05) {
           warnings.push({ kind: "window", text: `${entry.item.name} цонхыг хааж байна.` });
         }

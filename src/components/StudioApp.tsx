@@ -34,10 +34,17 @@ import {
   removeApartmentPlan,
   saveApartmentPlan,
 } from "@/lib/planner-api";
+import type { FitWarning } from "@/lib/plan-edit";
 import type { AptRoomType, CatalogItem, StyleId } from "@/lib/types";
+import type { PlanTool } from "@/components/PlanEditor";
 import { APT_ROOM_LABEL, APT_ROOM_TYPES, STYLES, formatMnt } from "@/lib/types";
 
 const ApartmentEditor = dynamic(() => import("@/components/ApartmentEditor"), {
+  ssr: false,
+  loading: () => <div className="scene-skeleton" />,
+});
+
+const PlanEditor = dynamic(() => import("@/components/PlanEditor"), {
   ssr: false,
   loading: () => <div className="scene-skeleton" />,
 });
@@ -88,6 +95,9 @@ export default function StudioApp() {
   const [saved, setSaved] = useState<Saved[]>([]);
   const [aiOn, setAiOn] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [viewMode, setViewMode] = useState<"furnish" | "plan">("furnish");
+  const [planTool, setPlanTool] = useState<PlanTool>("move");
+  const [fitWarnings, setFitWarnings] = useState<FitWarning[]>([]);
   const past = useRef<AptRoom[][]>([]);
   const future = useRef<AptRoom[][]>([]);
   const roomsRef = useRef(rooms);
@@ -179,6 +189,8 @@ export default function StudioApp() {
     setSelectedRoomId(planned[0]?.id ?? null);
     setSelectedItemId(null);
     setScreen("studio");
+    setViewMode("furnish");
+    setFitWarnings([]);
     setNotice("3 хэмжээст байр бэлэн. Тавилгыг шүүгээнээс өрөө рүү чирнэ үү.");
   }
 
@@ -420,13 +432,35 @@ export default function StudioApp() {
             </div>
           </header>
 
+          <div className="mode-switch" role="tablist" aria-label="Харагдац">
+            <button className={viewMode === "furnish" ? "choice active" : "choice"} data-testid="furnish-mode" onClick={() => setViewMode("furnish")}>3 хэмжээст</button>
+            <button className={viewMode === "plan" ? "choice active" : "choice"} data-testid="plan-mode" onClick={() => { setViewMode("plan"); setPendingCatalogId(null); }}>План засах</button>
+          </div>
+
           <div className="studio-tools">
             <button className="ghost" onClick={undo}>Буцаах</button>
             <button className="ghost" onClick={redo}>Дахих</button>
-            <button className="ghost" onClick={duplicateSelected} disabled={!selectedItem}>Хувилах</button>
-            <button className="ghost" onClick={deleteSelected} disabled={!selectedItem}>Устгах</button>
-            <button className="primary" onClick={() => autoFurnish("room")}>Энэ өрөөг тохижуулах</button>
-            <button className="primary" data-testid="auto-furnish" onClick={() => autoFurnish("apartment")}>Байрыг тохижуулах</button>
+            {viewMode === "furnish" ? (
+              <>
+                <button className="ghost" onClick={duplicateSelected} disabled={!selectedItem}>Хувилах</button>
+                <button className="ghost" onClick={deleteSelected} disabled={!selectedItem}>Устгах</button>
+                <button className="primary" onClick={() => autoFurnish("room")}>Энэ өрөөг тохижуулах</button>
+                <button className="primary" data-testid="auto-furnish" onClick={() => autoFurnish("apartment")}>Байрыг тохижуулах</button>
+              </>
+            ) : (
+              <>
+                {([
+                  ["move", "Зөөх"],
+                  ["door", "Хаалга"],
+                  ["window", "Цонх"],
+                  ["passage", "Гарц"],
+                  ["split", "Хуваах"],
+                  ["merge", "Нийлүүлэх"],
+                ] as [PlanTool, string][]).map(([id, label]) => (
+                  <button key={id} className={planTool === id ? "choice active" : "choice"} data-testid={`plan-tool-${id}`} onClick={() => setPlanTool(id)}>{label}</button>
+                ))}
+              </>
+            )}
             <button className="ghost" onClick={() => void savePlan()}>Хадгалах</button>
             <button className="ghost" onClick={() => setScreen("create")}>Шинээр үүсгэх</button>
           </div>
@@ -445,24 +479,44 @@ export default function StudioApp() {
           ) : null}
 
           <div className="studio-stage">
-            <div className="scene-wrap studio-scene">
-              <ApartmentEditor
-                rooms={rooms}
-                selectedRoomId={selectedRoomId}
-                selectedItemId={selectedItemId}
-                pendingCatalogId={pendingCatalogId}
-                reducedMotion={reducedMotion}
-                onSelectRoom={setSelectedRoomId}
-                onSelectItem={(roomId, itemId) => {
-                  setSelectedRoomId(roomId);
-                  setSelectedItemId(itemId);
-                }}
-                onMoveItem={moveItem}
-                onDropItem={dropItem}
-                onGestureStart={remember}
-                onDragHud={setHud}
-                onPendingConsumed={() => setPendingCatalogId(null)}
-              />
+            <div className="scene-wrap studio-scene view-stack">
+              <div className={viewMode === "furnish" ? "view-layer is-active" : "view-layer is-away"} aria-hidden={viewMode !== "furnish"}>
+                <ApartmentEditor
+                  rooms={rooms}
+                  selectedRoomId={selectedRoomId}
+                  selectedItemId={selectedItemId}
+                  pendingCatalogId={viewMode === "furnish" ? pendingCatalogId : null}
+                  reducedMotion={reducedMotion}
+                  active={viewMode === "furnish"}
+                  onSelectRoom={setSelectedRoomId}
+                  onSelectItem={(roomId, itemId) => {
+                    setSelectedRoomId(roomId);
+                    setSelectedItemId(itemId);
+                  }}
+                  onMoveItem={moveItem}
+                  onDropItem={dropItem}
+                  onGestureStart={remember}
+                  onDragHud={setHud}
+                  onPendingConsumed={() => setPendingCatalogId(null)}
+                />
+              </div>
+              <div className={viewMode === "plan" ? "view-layer is-active" : "view-layer is-away"} aria-hidden={viewMode !== "plan"}>
+                <PlanEditor
+                  rooms={rooms}
+                  selectedId={selectedRoomId}
+                  tool={planTool}
+                  reducedMotion={reducedMotion}
+                  onSelect={setSelectedRoomId}
+                  onGestureStart={remember}
+                  onChange={(next, nextNotice, warnings) => {
+                    setRooms(next);
+                    setFitWarnings(warnings ?? []);
+                    if (selectedRoomId && !next.some((room) => room.id === selectedRoomId)) setSelectedRoomId(next[0]?.id ?? null);
+                    if (nextNotice) setNotice(nextNotice);
+                    if (warnings?.length) setNotice(warnings.map((warning) => warning.text).join(" "));
+                  }}
+                />
+              </div>
             </div>
             <aside className="studio-side">
               <h2>{selectedRoom ? selectedRoom.name : "Өрөө"}</h2>
@@ -480,6 +534,8 @@ export default function StudioApp() {
                   ))}
                 </div>
               ) : null}
+              {viewMode === "plan" ? <p className="fine">Өрөөг чирж зөөнө. Ирмэг ойртоход ханаараа наалдана. Салгахын тулд өрөөг холдуулна. Ирмэгийн бариулаар хэмжээг өөрчилнө.</p> : null}
+              {fitWarnings.slice(0, 3).map((warning) => <p key={warning.text} className="warn">{warning.text}</p>)}
               {warnings.slice(0, 3).map((warning) => <p key={warning.text} className="warn">{warning.text}</p>)}
               <div className="score-list">
                 {scores.map((score) => (
@@ -508,7 +564,7 @@ export default function StudioApp() {
             <button className="primary" type="submit">Гүйцэтгэх</button>
           </form>
 
-          <div className={drawerOpen ? "catalog-drawer open" : "catalog-drawer"}>
+          <div className={drawerOpen ? "catalog-drawer open" : "catalog-drawer"} hidden={viewMode === "plan"}>
             <button className="ghost" onClick={() => setDrawerOpen((value) => !value)}>{drawerOpen ? "Шүүгээг хаах" : "Тавилгын шүүгээ"}</button>
             {drawerOpen ? (
               <>

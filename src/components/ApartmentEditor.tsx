@@ -9,6 +9,8 @@ import { apartmentBounds, type AptRoom } from "@/lib/apartment";
 import { assetPath } from "@/lib/asset";
 import { getItem } from "@/lib/catalog";
 import { snapPlacement, type Guide, type WallDistances } from "@/lib/layout-intel";
+import { wallShared } from "@/lib/plan-edit";
+import type { Opening, WallId } from "@/lib/types";
 
 export type DragHud = {
   distances: WallDistances;
@@ -21,6 +23,7 @@ type Props = {
   selectedItemId: string | null;
   pendingCatalogId: string | null;
   reducedMotion: boolean;
+  active: boolean;
   onSelectRoom: (id: string) => void;
   onSelectItem: (roomId: string, itemId: string | null) => void;
   onMoveItem: (roomId: string, itemId: string, pose: { x: number; z: number; rotation: number }) => void;
@@ -62,8 +65,109 @@ function Floor({ room, origin }: { room: AptRoom; origin: { x: number; z: number
   );
 }
 
+const WALL_H = 2.4;
+
+function wallSegments(length: number, openings: Opening[]) {
+  const cuts = openings
+    .map((opening) => {
+      const center = opening.offset * length;
+      return { start: Math.max(0.02, center - opening.widthM / 2), end: Math.min(length - 0.02, center + opening.widthM / 2) };
+    })
+    .filter((cut) => cut.end - cut.start > 0.08)
+    .sort((a, b) => a.start - b.start);
+  const segments: { start: number; end: number }[] = [];
+  let cursor = 0;
+  for (const cut of cuts) {
+    if (cut.start > cursor + 0.04) segments.push({ start: cursor, end: cut.start });
+    cursor = Math.max(cursor, cut.end);
+  }
+  if (length - cursor > 0.04) segments.push({ start: cursor, end: length });
+  return segments;
+}
+
+function WallRun({
+  room,
+  wall,
+  origin,
+  wallMat,
+  skip,
+}: {
+  room: AptRoom;
+  wall: WallId;
+  origin: { x: number; z: number };
+  wallMat: Record<string, unknown>;
+  skip: boolean;
+}) {
+  if (skip) return null;
+  const horizontal = wall === "north" || wall === "south";
+  const length = horizontal ? room.widthM : room.depthM;
+  const openings = room.analysis.openings.filter((opening) => opening.wall === wall);
+  const segments = wallSegments(length, openings);
+  return (
+    <group>
+      {segments.map((segment) => {
+        const mid = (segment.start + segment.end) / 2;
+        const size = segment.end - segment.start;
+        const position: [number, number, number] = horizontal
+          ? [room.x + mid - origin.x, WALL_H / 2, (wall === "north" ? room.z : room.z + room.depthM) - origin.z]
+          : [(wall === "west" ? room.x : room.x + room.widthM) - origin.x, WALL_H / 2, room.z + mid - origin.z];
+        return (
+          <mesh key={`${wall}-${segment.start}`} position={position} castShadow receiveShadow>
+            <boxGeometry args={horizontal ? [size, WALL_H, 0.08] : [0.08, WALL_H, size]} />
+            <meshStandardMaterial {...wallMat} />
+          </mesh>
+        );
+      })}
+      {openings.map((opening) => {
+        const center = opening.offset * length;
+        const along = horizontal ? room.x + center - origin.x : room.z + center - origin.z;
+        const fixed = horizontal ? (wall === "north" ? room.z : room.z + room.depthM) - origin.z : (wall === "west" ? room.x : room.x + room.widthM) - origin.x;
+        const position: [number, number, number] = horizontal ? [along, 0, fixed] : [fixed, 0, along];
+        const rotation: [number, number, number] = horizontal ? [0, 0, 0] : [0, Math.PI / 2, 0];
+        return (
+          <group key={opening.id} position={position} rotation={rotation}>
+            {opening.kind === "window" ? (
+              <>
+                <mesh position={[0, opening.sillM / 2, 0]} castShadow>
+                  <boxGeometry args={[opening.widthM, opening.sillM, 0.08]} />
+                  <meshStandardMaterial {...wallMat} />
+                </mesh>
+                <mesh position={[0, opening.sillM + opening.heightM + (WALL_H - opening.sillM - opening.heightM) / 2, 0]} castShadow>
+                  <boxGeometry args={[opening.widthM, Math.max(0.08, WALL_H - opening.sillM - opening.heightM), 0.08]} />
+                  <meshStandardMaterial {...wallMat} />
+                </mesh>
+                <mesh position={[0, opening.sillM + opening.heightM / 2, 0]}>
+                  <boxGeometry args={[opening.widthM, opening.heightM, 0.03]} />
+                  <meshPhysicalMaterial color="#d7e7f2" roughness={0.05} transmission={0.55} transparent opacity={0.45} />
+                </mesh>
+              </>
+            ) : opening.kind === "passage" ? (
+              <mesh position={[0, opening.heightM + (WALL_H - opening.heightM) / 2, 0]} castShadow>
+                <boxGeometry args={[opening.widthM, Math.max(0.08, WALL_H - opening.heightM), 0.08]} />
+                <meshStandardMaterial {...wallMat} />
+              </mesh>
+            ) : (
+              <>
+                <mesh position={[0, opening.heightM + (WALL_H - opening.heightM) / 2, 0]} castShadow>
+                  <boxGeometry args={[opening.widthM, Math.max(0.08, WALL_H - opening.heightM), 0.08]} />
+                  <meshStandardMaterial {...wallMat} />
+                </mesh>
+                <mesh position={[0, opening.heightM / 2, 0.01]} castShadow>
+                  <boxGeometry args={[opening.widthM * 0.92, opening.heightM * 0.96, 0.04]} />
+                  <meshStandardMaterial color="#8d6b4e" roughness={0.55} />
+                </mesh>
+              </>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
 function RoomShell({
   room,
+  rooms,
   origin,
   selectedRoom,
   selectedItemId,
@@ -73,6 +177,7 @@ function RoomShell({
   onRotateStart,
 }: {
   room: AptRoom;
+  rooms: AptRoom[];
   origin: { x: number; z: number };
   selectedRoom: boolean;
   selectedItemId: string | null;
@@ -83,7 +188,6 @@ function RoomShell({
 }) {
   const x = room.x + room.widthM / 2 - origin.x;
   const z = room.z + room.depthM / 2 - origin.z;
-  const h = 1.18;
   const plaster = useTexture({
     map: assetPath("/textures/white_plaster_02_diff.webp"),
     normalMap: assetPath("/textures/white_plaster_02_nor.webp"),
@@ -107,22 +211,16 @@ function RoomShell({
   return (
     <group>
       <Floor room={room} origin={origin} />
-      <mesh position={[x, h / 2, room.z - origin.z]} castShadow receiveShadow>
-        <boxGeometry args={[room.widthM, h, 0.08]} />
-        <meshStandardMaterial {...wallMat} />
-      </mesh>
-      <mesh position={[x, h / 2, room.z + room.depthM - origin.z]} castShadow receiveShadow>
-        <boxGeometry args={[room.widthM, h, 0.08]} />
-        <meshStandardMaterial {...wallMat} />
-      </mesh>
-      <mesh position={[room.x - origin.x, h / 2, z]} castShadow receiveShadow>
-        <boxGeometry args={[0.08, h, room.depthM]} />
-        <meshStandardMaterial {...wallMat} />
-      </mesh>
-      <mesh position={[room.x + room.widthM - origin.x, h / 2, z]} castShadow receiveShadow>
-        <boxGeometry args={[0.08, h, room.depthM]} />
-        <meshStandardMaterial {...wallMat} />
-      </mesh>
+      {(["north", "south", "east", "west"] as WallId[]).map((wall) => (
+        <WallRun
+          key={wall}
+          room={room}
+          wall={wall}
+          origin={origin}
+          wallMat={wallMat}
+          skip={(wall === "south" || wall === "east") && wallShared(room, wall, rooms)}
+        />
+      ))}
       {room.items.map((placed) => {
         const item = getItem(placed.catalogId);
         if (!item) return null;
@@ -323,6 +421,7 @@ function Body(props: Props & { origin: { x: number; z: number }; span: number })
         <RoomShell
           key={room.id}
           room={room}
+          rooms={props.rooms}
           origin={props.origin}
           selectedRoom={props.selectedRoomId === room.id}
           selectedItemId={props.selectedItemId}
@@ -366,6 +465,7 @@ export default function ApartmentEditor(props: Props) {
       dpr={[1, 1.45]}
       camera={{ position: [span * 0.85, span * 0.95, span * 1.05], fov: 40, near: 0.05, far: 80 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
+      frameloop={props.active ? "always" : "never"}
       style={{ touchAction: "none" }}
     >
       <Body {...props} origin={origin} span={span} />
