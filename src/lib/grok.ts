@@ -123,6 +123,23 @@ export async function proposeLayout(prompt: string, key = aiKey()) {
   return extractJson(responseText(payload));
 }
 
+export async function interpretCommand(prompt: string, key = aiKey()) {
+  const response = await fetch("https://api.grok.com/v1/responses", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "grok-4.7",
+      input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
+    }),
+  });
+  if (!response.ok) throw new Error(`command failed ${response.status}`);
+  const payload = await response.json();
+  return extractJson(responseText(payload));
+}
+
 export async function redesignPhoto(imageDataUrl: string, prompt: string, key = aiKey()) {
   const response = await fetch("https://api.grok.com/v1/images/edits", {
     method: "POST",

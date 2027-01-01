@@ -1,7 +1,9 @@
 import { STATIC_EXPORT } from "@/lib/asset";
 import { CATALOG, getItem } from "@/lib/catalog";
 import { collides, footprint } from "@/lib/geometry";
-import { analyzeRoomPhoto, normalizeAnalysis, proposeLayout, redesignPhoto } from "@/lib/grok";
+import { analyzeRoomPhoto, interpretCommand, normalizeAnalysis, proposeLayout, redesignPhoto } from "@/lib/grok";
+import { parseCommand, type PlannerCommand } from "@/lib/commands";
+import type { AptRoomType, Category } from "@/lib/types";
 import {
   deleteApartment as deleteLocalApartment,
   deleteDesign as deleteLocalDesign,
@@ -249,6 +251,54 @@ export async function openApartmentPlan(id: string) {
   const response = await fetch(`/api/apartments/${id}`);
   if (!response.ok) return null;
   return readJson<{ id: string; title: string; state: ApartmentState }>(response);
+}
+
+const COMMAND_ACTIONS = new Set(["place", "furnish", "loosen", "unknown"]);
+const COMMAND_CATEGORIES = new Set(["sofa", "bed", "wardrobe", "table", "chair", "desk", "shelf", "tv", "rug", "lamp", "plant", "decor"]);
+const COMMAND_ROOMS = new Set(["living", "bedroom", "kitchen", "kids", "office", "bath", "corridor", "balcony"]);
+
+function normalizeCommand(raw: unknown, fallbackText: string): PlannerCommand {
+  if (!raw || typeof raw !== "object") return parseCommand(fallbackText);
+  const row = raw as Record<string, unknown>;
+  const action = typeof row.action === "string" && COMMAND_ACTIONS.has(row.action) ? row.action : "unknown";
+  const roomType = typeof row.roomType === "string" && COMMAND_ROOMS.has(row.roomType) ? (row.roomType as AptRoomType) : null;
+  if (action === "furnish") {
+    const budget = Number(row.budgetMnt);
+    return { action, roomType, budgetMnt: Number.isFinite(budget) && budget >= 1000 ? budget : null };
+  }
+  if (action === "loosen") return { action, roomType };
+  if (action === "place") {
+    const category = typeof row.category === "string" && COMMAND_CATEGORIES.has(row.category) ? (row.category as Category) : null;
+    if (!category) return parseCommand(fallbackText);
+    const near = row.near === "window" || row.near === "door" ? row.near : null;
+    return { action, category, near, roomType };
+  }
+  return parseCommand(fallbackText);
+}
+
+export async function interpretPlannerCommand(text: string, context: string) {
+  const fallback = parseCommand(text);
+  if (!STATIC_EXPORT) {
+    const response = await fetch("/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, context }),
+    });
+    const data = await readJson<{ command?: unknown }>(response);
+    if (!response.ok || !data?.command) return fallback;
+    return normalizeCommand(data.command, text);
+  }
+  const key = readBrowserKey();
+  if (!key) return fallback;
+  try {
+    const raw = await interpretCommand(
+      `You control a Mongolian apartment furniture planner. Read the user's command and the apartment context. Return only JSON with keys: action (place|furnish|loosen|unknown), category (sofa|bed|wardrobe|table|chair|desk|shelf|tv|rug|lamp|plant|decor|null), near (window|door|null), roomType (living|bedroom|kitchen|kids|office|bath|corridor|balcony|null), budgetMnt (number|null). Command: ${text}. Context: ${context}`,
+      key,
+    );
+    return normalizeCommand(raw, text);
+  } catch {
+    return fallback;
+  }
 }
 
 export async function removeApartmentPlan(id: string) {

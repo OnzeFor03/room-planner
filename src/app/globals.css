@@ -245,6 +245,35 @@ input, select {
   to { background-position: -100% 0; }
 }
 
+.studio-shell { width: min(1360px, calc(100% - 24px)); margin: 0 auto; padding: 18px 0 28px; }
+.create-panel { gap: 14px; }
+.studio { display: grid; gap: 12px; }
+.studio-bar, .studio-tools, .command-box { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.studio-tools { justify-content: flex-start; }
+.budget-card { min-width: 240px; display: grid; gap: 4px; padding: 12px 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+.budget-card strong { font-size: 22px; }
+.studio-stage { display: grid; grid-template-columns: 1.4fr 0.7fr; gap: 12px; }
+.studio-scene { height: min(68vh, 680px); min-height: 460px; }
+.studio-side { display: grid; gap: 10px; align-content: start; padding: 14px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); max-height: min(68vh, 680px); overflow: auto; }
+.score-list { display: grid; gap: 8px; }
+.score-list article { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.score-list span, .warn, .measure-hud { color: var(--muted); font-size: 13px; }
+.warn { margin: 0; color: #8c3d32; }
+.measure-hud { margin: 0; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,0.7); }
+.command-box input, .catalog-drawer input { flex: 1; min-width: 180px; }
+.catalog-drawer { display: grid; gap: 8px; padding: 10px; border-radius: 22px; background: rgba(255,252,248,0.92); border: 1px solid var(--line); }
+.drawer-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.drawer-item { flex: 0 0 148px; display: grid; gap: 4px; padding: 8px; border-radius: 16px; background: #fff; border: 1px solid var(--line); cursor: grab; touch-action: none; }
+.drawer-item img { width: 100%; height: 84px; object-fit: cover; border-radius: 12px; }
+.drawer-item strong, .drawer-item span, .drawer-item a { font-size: 12px; }
+.drawer-item a { color: var(--accent); }
+
+@media (max-width: 860px) {
+  .studio-stage { grid-template-columns: 1fr; }
+  .studio-scene { height: 420px; min-height: 420px; }
+  .studio-side { max-height: none; }
+} 
+
 @media (max-width: 860px) {
   .topbar, .photo-panel, .workspace { grid-template-columns: 1fr; display: grid; }
   .steps { grid-template-columns: repeat(3, 1fr); border-radius: 22px; }

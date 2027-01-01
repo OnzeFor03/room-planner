@@ -23,6 +23,7 @@ export type ApartmentState = {
   title: string;
   style: StyleId;
   rooms: AptRoom[];
+  budgetMnt?: number;
 };
 
 const ASPECT: Record<AptRoomType, number> = {

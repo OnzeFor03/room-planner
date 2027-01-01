@@ -89,6 +89,7 @@ export const APT_ROOM_TYPES: { id: AptRoomType; label: string }[] = [
   { id: "bedroom", label: "Унтлагын" },
   { id: "kitchen", label: "Гал тогоо" },
   { id: "kids", label: "Хүүхдийн" },
+  { id: "office", label: "Ажлын" },
   { id: "bath", label: "Ариун цэврийн" },
   { id: "corridor", label: "Коридор" },
   { id: "balcony", label: "Тагт" },

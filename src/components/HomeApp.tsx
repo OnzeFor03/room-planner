@@ -1,20 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import ApartmentApp from "@/components/ApartmentApp";
-import PlannerApp from "@/components/PlannerApp";
 import StaticTools from "@/components/StaticTools";
+import StudioApp from "@/components/StudioApp";
 
 export default function HomeApp() {
-  const [mode, setMode] = useState<"room" | "apartment">("room");
   return (
     <>
       <StaticTools />
-      {mode === "apartment" ? (
-        <ApartmentApp onRoomMode={() => setMode("room")} />
-      ) : (
-        <PlannerApp onApartmentMode={() => setMode("apartment")} />
-      )}
+      <StudioApp />
     </>
   );
 }
