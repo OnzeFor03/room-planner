@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RealisticFurniture } from "@/components/RealisticFurniture";
 import { apartmentBounds, type AptRoom } from "@/lib/apartment";
+import { assetPath } from "@/lib/asset";
 import { getItem } from "@/lib/catalog";
 
 type Props = {
@@ -21,9 +22,9 @@ function Floor({ room, origin }: { room: AptRoom; origin: { x: number; z: number
   const tiled = room.analysis.floorMaterial.includes("хавтан");
   const kind = tiled ? "interior_tiles" : "herringbone_parquet";
   const maps = useTexture({
-    map: `/textures/${kind}_diff.webp`,
-    normalMap: `/textures/${kind}_nor.webp`,
-    roughnessMap: `/textures/${kind}_rough.webp`,
+    map: assetPath(`/textures/${kind}_diff.webp`),
+    normalMap: assetPath(`/textures/${kind}_nor.webp`),
+    roughnessMap: assetPath(`/textures/${kind}_rough.webp`),
   });
   useMemo(() => {
     for (const texture of [maps.map, maps.normalMap, maps.roughnessMap]) {
@@ -65,9 +66,9 @@ function CutawayRoom({
   const h = 1.18;
   const wall = room.analysis.wallColor;
   const plaster = useTexture({
-    map: "/textures/white_plaster_02_diff.webp",
-    normalMap: "/textures/white_plaster_02_nor.webp",
-    roughnessMap: "/textures/white_plaster_02_rough.webp",
+    map: assetPath("/textures/white_plaster_02_diff.webp"),
+    normalMap: assetPath("/textures/white_plaster_02_nor.webp"),
+    roughnessMap: assetPath("/textures/white_plaster_02_rough.webp"),
   });
   useMemo(() => {
     for (const texture of [plaster.map, plaster.normalMap, plaster.roughnessMap]) {
@@ -188,7 +189,7 @@ function Body(props: Props) {
   return (
     <>
       <color attach="background" args={["#e7ddd2"]} />
-      <Environment files="/hdri/studio.hdr" environmentIntensity={0.7} />
+      <Environment files={assetPath("/hdri/studio.hdr")} environmentIntensity={0.7} />
       <hemisphereLight args={["#fff7ee", "#cbbba8", 0.38]} />
       <directionalLight position={[6, 10, 4]} intensity={1.25} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>

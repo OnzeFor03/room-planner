@@ -2,10 +2,21 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { STATIC_EXPORT, assetPath } from "@/lib/asset";
 import { CATALOG, PRICE_COLLECTED_ON, catalogTotal, getItem, safeStoreUrl } from "@/lib/catalog";
 import { collides, footprint } from "@/lib/geometry";
 import { analyzeLocally, fileToDataUrl, thumbFromDataUrl } from "@/lib/photo";
 import { defaultAnalysis, planLayout } from "@/lib/planner";
+import {
+  aiAvailable as readAiAvailable,
+  analyzePhoto,
+  listSavedDesigns,
+  openRoomDesign,
+  proposeRoomLayout,
+  redesignRoom,
+  removeRoomDesign,
+  saveRoomDesign,
+} from "@/lib/planner-api";
 import type {
   CatalogItem,
   Category,
@@ -84,11 +95,15 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
     const sync = () => setReducedMotion(media.matches);
     sync();
     media.addEventListener("change", sync);
-    fetch("/api/status")
-      .then((response) => response.json())
-      .then((data: { aiAvailable?: boolean }) => setAiAvailable(Boolean(data.aiAvailable)))
-      .catch(() => setAiAvailable(false));
-    return () => media.removeEventListener("change", sync);
+    const refreshAi = () => {
+      void readAiAvailable().then(setAiAvailable).catch(() => setAiAvailable(false));
+    };
+    refreshAi();
+    window.addEventListener("room-planner-key", refreshAi);
+    return () => {
+      media.removeEventListener("change", sync);
+      window.removeEventListener("room-planner-key", refreshAi);
+    };
   }, []);
 
   const catalogView = useMemo(() => {
@@ -96,14 +111,19 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
   }, [category]);
 
   async function loadGallery() {
-    const response = await fetch("/api/designs");
-    if (!response.ok) return;
-    const data = (await response.json()) as { designs: GalleryItem[] };
-    setGallery(data.designs);
+    setGallery(await listSavedDesigns());
   }
 
   useEffect(() => {
     if (step === "saved") void loadGallery();
+  }, [step]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (step === "saved") void loadGallery();
+    };
+    window.addEventListener("room-planner-storage", refresh);
+    return () => window.removeEventListener("room-planner-storage", refresh);
   }, [step]);
 
   async function acceptPhoto(file: Blob, name: string) {
@@ -122,7 +142,7 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
   }
 
   async function loadSample() {
-    const response = await fetch("/sample-room.jpg");
+    const response = await fetch(assetPath("/sample-room.jpg"));
     const blob = await response.blob();
     await acceptPhoto(blob, "Жишээ зураг");
   }
@@ -138,15 +158,14 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
       const local = await analyzeLocally(photo);
       setAnalysis(local);
       if (!aiAvailable) {
-        setNotice("Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна. Өнгө, гэрлийн чиглэлийг зургаас ойролцоогоор авлаа. Харьцаа болон таазны өндрийг гараар тохируулна уу.");
+        setNotice(
+          STATIC_EXPORT
+            ? "Зураг шинжлэхийн тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу. Өнгө, гэрлийн чиглэлийг зургаас ойролцоогоор авлаа. Харьцаа болон таазны өндрийг гараар тохируулна уу."
+            : "Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна. Өнгө, гэрлийн чиглэлийг зургаас ойролцоогоор авлаа. Харьцаа болон таазны өндрийг гараар тохируулна уу.",
+        );
         return;
       }
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: photo, areaM2 }),
-      });
-      const data = (await response.json()) as { analysis?: RoomAnalysis | null; error?: string };
+      const data = await analyzePhoto(photo, areaM2);
       if (data.analysis) {
         setAnalysis({ ...data.analysis, source: "ai" });
         setNotice("Зургийг шинжиллээ. Харьцаа болон таазны өндрийг шаардлагатай бол засана уу.");
@@ -161,12 +180,7 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
   async function applyLayout() {
     setBusy("Тавилгыг байрлуулж байна");
     try {
-      const response = await fetch("/api/layout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ areaM2, roomType, style, analysis }),
-      });
-      const data = (await response.json()) as { items?: PlacedItem[]; source?: string; error?: string };
+      const data = await proposeRoomLayout({ areaM2, roomType, style, analysis });
       const next = data.items?.length ? data.items : planLayout({ areaM2, analysis, roomType, style });
       setItems(next);
       setDropKey((value) => value + 1);
@@ -243,17 +257,16 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
     if (!photo) return;
     setStep("photoai");
     if (!aiAvailable) {
-      setNotice("AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа энэ хэсэг ажиллана.");
+      setNotice(
+        STATIC_EXPORT
+          ? "AI-аар шинэчилсэн бодит зураг гаргахын тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу."
+          : "AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа энэ хэсэг ажиллана.",
+      );
       return;
     }
     setBusy("Бодит зургийг шинэчилж байна");
     try {
-      const response = await fetch("/api/redesign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: photo, style, catalogIds: items.map((item) => item.catalogId) }),
-      });
-      const data = (await response.json()) as { image?: string; error?: string; available?: boolean };
+      const data = await redesignRoom(photo, style, items.map((item) => item.catalogId));
       if (data.image) {
         setRedesign(data.image);
         setNotice("Сонгосон загвараар өрөөний бодит зургийг шинэчиллээ.");
@@ -274,13 +287,8 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
     try {
       const state: DesignState = { roomType, areaM2, analysis, style, items, photoName };
       const thumb = await thumbFromDataUrl(photo);
-      const response = await fetch("/api/designs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: designId, title, photo, thumb, state }),
-      });
-      const data = (await response.json()) as { id?: string; error?: string };
-      if (!response.ok || !data.id) {
+      const data = await saveRoomDesign({ id: designId, title, photo, thumb, state });
+      if (!data.id) {
         setNotice(data.error || "Хадгалж чадсангүй.");
         return;
       }
@@ -295,9 +303,8 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
   async function openDesign(id: string) {
     setBusy("Төлөвлөгөөг нээж байна");
     try {
-      const response = await fetch(`/api/designs/${id}`);
-      if (!response.ok) return;
-      const data = (await response.json()) as { id: string; title: string; photo: string; state: DesignState };
+      const data = await openRoomDesign(id);
+      if (!data) return;
       setDesignId(data.id);
       setTitle(data.title);
       setPhoto(data.photo);
@@ -314,10 +321,9 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
   }
 
   async function deleteDesign(id: string) {
-    const response = await fetch(`/api/designs/${id}`, { method: "DELETE" });
-    if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as { error?: string } | null;
-      setNotice(data?.error || "Устгаж чадсангүй.");
+    const error = await removeRoomDesign(id);
+    if (error) {
+      setNotice(error);
       return;
     }
     await loadGallery();
@@ -365,7 +371,11 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
       </nav>
 
       {!aiAvailable ? (
-        <p className="banner">Зураг шинжлэх болон бодит зураг үүсгэх үйлчилгээ түлхүүр хүлээж байна. Хэмжээсийг гараар тохируулж, тавилгыг дүрмээр байрлуулж болно.</p>
+        <p className="banner">
+          {STATIC_EXPORT
+            ? "Зураг шинжлэх болон бодит зураг үүсгэхийн тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу. Түлхүүргүй үед хэмжээсийг гараар тохируулж, тавилгыг дүрмээр байрлуулж болно."
+            : "Зураг шинжлэх болон бодит зураг үүсгэх үйлчилгээ түлхүүр хүлээж байна. Хэмжээсийг гараар тохируулж, тавилгыг дүрмээр байрлуулж болно."}
+        </p>
       ) : (
         <p className="banner">AI үйлчилгээ ашиглах үед оруулсан өрөөний зургийг шинжилгээ болон зураг шинэчлэлтэд илгээнэ.</p>
       )}
@@ -559,7 +569,7 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
                     const href = safeStoreUrl(item.url);
                     return (
                       <article key={item.id} className="product">
-                        <img src={item.image} alt={item.name} loading="lazy" />
+                        <img src={assetPath(item.image)} alt={item.name} loading="lazy" />
                         <div>
                           <strong>{item.name}</strong>
                           <span>{item.store}</span>
@@ -580,7 +590,11 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
                   })}
                 </div>
                 {!aiAvailable ? (
-                  <p className="banner">AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа сонгосон загвар, тавилгаар өрөөний зургийг шинэчилнэ.</p>
+                  <p className="banner">
+                    {STATIC_EXPORT
+                      ? "AI-аар шинэчилсэн бодит зураг гаргахын тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу."
+                      : "AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа сонгосон загвар, тавилгаар өрөөний зургийг шинэчилнэ."}
+                  </p>
                 ) : null}
                 <div className="actions">
                   <button className="primary" onClick={() => void makeRedesign()}>AI-аар шинэчилсэн бодит зураг</button>
@@ -592,7 +606,11 @@ export default function PlannerApp({ onApartmentMode }: { onApartmentMode?: () =
             {step === "photoai" ? (
               <div className="compare">
                 {!aiAvailable ? (
-                  <p className="banner">AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа сонгосон загвар, тавилгаар өрөөний зургийг шинэчилнэ.</p>
+                  <p className="banner">
+                    {STATIC_EXPORT
+                      ? "AI-аар шинэчилсэн бодит зураг гаргахын тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу."
+                      : "AI-аар шинэчилсэн бодит зураг түлхүүр хүлээж байна. Түлхүүр нэмэгдсэний дараа сонгосон загвар, тавилгаар өрөөний зургийг шинэчилнэ."}
+                  </p>
                 ) : null}
                 {photo ? <img src={photo} alt="Анхны өрөөний зураг" /> : null}
                 {redesign ? <img src={redesign} alt="Шинэчилсэн өрөөний зураг" /> : null}

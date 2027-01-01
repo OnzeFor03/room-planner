@@ -1,6 +1,7 @@
+import { assetPath } from "@/lib/asset";
 import type { CatalogItem } from "@/lib/types";
 
-export function modelUrl(item: CatalogItem) {
+function modelFile(item: CatalogItem) {
   if (item.category === "sofa") {
     if (item.depthCm >= 145 || item.widthCm >= 250) return "/models/corner-sofa.glb";
     if (item.widthCm <= 115 && item.depthCm <= 100) return "/models/armchair.glb";
@@ -32,6 +33,11 @@ export function modelUrl(item: CatalogItem) {
   if (item.category === "plant") return "/models/plant.glb";
   if (item.category === "rug") return "/models/rug.glb";
   return null;
+}
+
+export function modelUrl(item: CatalogItem) {
+  const file = modelFile(item);
+  return file ? assetPath(file) : null;
 }
 
 export function fabricKind(item: CatalogItem): "linen" | "velvet" | "boucle" | "leather" | null {

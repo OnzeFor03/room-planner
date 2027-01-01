@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RealisticFurniture, preloadFurniture } from "@/components/RealisticFurniture";
+import { assetPath } from "@/lib/asset";
 import { getItem } from "@/lib/catalog";
 import { collides, footprint, snapToWall } from "@/lib/geometry";
 import type { Opening, PlacedItem, RoomAnalysis, ViewMode } from "@/lib/types";
@@ -32,9 +33,9 @@ function floorSet(material: string) {
 
 function useSurface(kind: string, repeatX: number, repeatY: number) {
   const maps = useTexture({
-    map: `/textures/${kind}_diff.webp`,
-    normalMap: `/textures/${kind}_nor.webp`,
-    roughnessMap: `/textures/${kind}_rough.webp`,
+    map: assetPath(`/textures/${kind}_diff.webp`),
+    normalMap: assetPath(`/textures/${kind}_nor.webp`),
+    roughnessMap: assetPath(`/textures/${kind}_rough.webp`),
   });
   useMemo(() => {
     for (const texture of [maps.map, maps.normalMap, maps.roughnessMap]) {
@@ -366,7 +367,7 @@ function SceneBody(props: Props) {
   return (
     <>
       <color attach="background" args={["#efe7dc"]} />
-      <Environment files="/hdri/studio.hdr" environmentIntensity={0.72} />
+      <Environment files={assetPath("/hdri/studio.hdr")} environmentIntensity={0.72} />
       <hemisphereLight args={["#fff6ea", "#cbbba8", 0.42]} />
       <ambientLight intensity={0.12} />
       <directionalLight

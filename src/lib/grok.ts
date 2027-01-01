@@ -76,8 +76,7 @@ function responseText(payload: unknown) {
   return chunks.join("\n");
 }
 
-export async function analyzeRoomPhoto(imageDataUrl: string, areaM2: number) {
-  const key = aiKey();
+export async function analyzeRoomPhoto(imageDataUrl: string, areaM2: number, key = aiKey()) {
   const response = await fetch("https://api.grok.com/v1/responses", {
     method: "POST",
     headers: {
@@ -107,8 +106,7 @@ export async function analyzeRoomPhoto(imageDataUrl: string, areaM2: number) {
   return extractJson(responseText(payload));
 }
 
-export async function proposeLayout(prompt: string) {
-  const key = aiKey();
+export async function proposeLayout(prompt: string, key = aiKey()) {
   const response = await fetch("https://api.grok.com/v1/responses", {
     method: "POST",
     headers: {
@@ -125,8 +123,7 @@ export async function proposeLayout(prompt: string) {
   return extractJson(responseText(payload));
 }
 
-export async function redesignPhoto(imageDataUrl: string, prompt: string) {
-  const key = aiKey();
+export async function redesignPhoto(imageDataUrl: string, prompt: string, key = aiKey()) {
   const response = await fetch("https://api.grok.com/v1/images/edits", {
     method: "POST",
     headers: {
@@ -150,11 +147,14 @@ export async function redesignPhoto(imageDataUrl: string, prompt: string) {
     return `data:${mime};base64,${first.b64_json}`;
   }
   if (first?.url && first.url.startsWith("https://imgen.x.ai/")) {
+    if (typeof window !== "undefined") throw new Error("redesign image host blocked");
     const image = await fetch(first.url);
     if (!image.ok) throw new Error("redesign image missing");
-    const bytes = Buffer.from(await image.arrayBuffer());
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
     const mime = image.headers.get("content-type")?.includes("png") ? "image/png" : "image/jpeg";
-    return `data:${mime};base64,${bytes.toString("base64")}`;
+    return `data:${mime};base64,${btoa(binary)}`;
   }
   throw new Error("redesign empty");
 }

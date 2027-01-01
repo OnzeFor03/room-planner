@@ -6,6 +6,7 @@ import { Component, Suspense, useMemo, type ReactNode } from "react";
 import * as THREE from "three";
 import { KTX2Loader, type GLTFLoader } from "three-stdlib";
 import { FurnitureModel } from "@/components/FurnitureModel";
+import { assetPath } from "@/lib/asset";
 import { fabricKind, modelUrl, woodKind } from "@/lib/models";
 import type { CatalogItem } from "@/lib/types";
 import { itemHeightM } from "@/lib/types";
@@ -15,7 +16,7 @@ const ktx2ByRenderer = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
 function ktx2Loader(gl: THREE.WebGLRenderer) {
   const existing = ktx2ByRenderer.get(gl);
   if (existing) return existing;
-  const loader = new KTX2Loader().setTranscoderPath("/basis/").detectSupport(gl);
+  const loader = new KTX2Loader().setTranscoderPath(assetPath("/basis/")).detectSupport(gl);
   ktx2ByRenderer.set(gl, loader);
   return loader;
 }

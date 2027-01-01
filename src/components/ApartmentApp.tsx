@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import ApartmentPlan, { removeOpening } from "@/components/ApartmentPlan";
+import { STATIC_EXPORT, assetPath } from "@/lib/asset";
 import { CATALOG, PRICE_COLLECTED_ON, getItem, safeStoreUrl } from "@/lib/catalog";
 import {
   apartmentTotal,
@@ -16,6 +17,14 @@ import {
 import { collides, footprint } from "@/lib/geometry";
 import { analyzeLocally, fileToDataUrl } from "@/lib/photo";
 import { planLayout } from "@/lib/planner";
+import {
+  aiAvailable as readAiAvailable,
+  analyzePhoto,
+  listSavedApartments,
+  openApartmentPlan,
+  removeApartmentPlan,
+  saveApartmentPlan,
+} from "@/lib/planner-api";
 import type { AptRoomType, CatalogItem, Category, PlacedItem, StyleId, ViewMode } from "@/lib/types";
 import { APT_ROOM_LABEL, APT_ROOM_TYPES, CATEGORY_LABEL, STYLES, formatMnt, roomSize } from "@/lib/types";
 
@@ -100,22 +109,31 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
     const sync = () => setReducedMotion(media.matches);
     sync();
     media.addEventListener("change", sync);
-    fetch("/api/status")
-      .then((response) => response.json())
-      .then((data: { aiAvailable?: boolean }) => setAiAvailable(Boolean(data.aiAvailable)))
-      .catch(() => setAiAvailable(false));
-    return () => media.removeEventListener("change", sync);
+    const refreshAi = () => {
+      void readAiAvailable().then(setAiAvailable).catch(() => setAiAvailable(false));
+    };
+    refreshAi();
+    window.addEventListener("room-planner-key", refreshAi);
+    return () => {
+      media.removeEventListener("change", sync);
+      window.removeEventListener("room-planner-key", refreshAi);
+    };
   }, []);
 
   async function loadGallery() {
-    const response = await fetch("/api/apartments");
-    if (!response.ok) return;
-    const data = (await response.json()) as { apartments: GalleryItem[] };
-    setGallery(data.apartments);
+    setGallery(await listSavedApartments());
   }
 
   useEffect(() => {
     if (step === "saved") void loadGallery();
+  }, [step]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (step === "saved") void loadGallery();
+    };
+    window.addEventListener("room-planner-storage", refresh);
+    return () => window.removeEventListener("room-planner-storage", refresh);
   }, [step]);
 
   function prepareRooms() {
@@ -177,12 +195,7 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
       for (const room of rooms) {
         let analysis = room.analysis;
         if (room.photo && aiAvailable) {
-          const response = await fetch("/api/analyze", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: room.photo, areaM2: room.areaM2 }),
-          });
-          const data = (await response.json()) as { analysis?: typeof analysis | null };
+          const data = await analyzePhoto(room.photo, room.areaM2);
           if (data.analysis) {
             analysis = {
               ...data.analysis,
@@ -210,7 +223,9 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
       setNotice(
         aiAvailable
           ? "Өрөө бүрийн тавилгыг байрлууллаа. Аль нэг өрөө рүү орж засаж болно."
-          : "Тавилгыг дүрмийн төлөвлөгчөөр байрлууллаа. Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна.",
+          : STATIC_EXPORT
+            ? "Тавилгыг дүрмийн төлөвлөгчөөр байрлууллаа. Зураг шинжлэхийн тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу."
+            : "Тавилгыг дүрмийн төлөвлөгчөөр байрлууллаа. Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна.",
       );
     } finally {
       setBusy(null);
@@ -268,13 +283,8 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
     try {
       const state: ApartmentState = { title, style, rooms };
       const thumb = planThumbnail(rooms);
-      const response = await fetch("/api/apartments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: apartmentId, title, thumb, state }),
-      });
-      const data = (await response.json()) as { id?: string; error?: string };
-      if (!response.ok || !data.id) {
+      const data = await saveApartmentPlan({ id: apartmentId, title, thumb, state });
+      if (!data.id) {
         setNotice(data.error || "Хадгалж чадсангүй.");
         return;
       }
@@ -289,9 +299,8 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
   async function openApartment(id: string) {
     setBusy("Байрыг нээж байна");
     try {
-      const response = await fetch(`/api/apartments/${id}`);
-      if (!response.ok) return;
-      const data = (await response.json()) as { id: string; title: string; state: ApartmentState };
+      const data = await openApartmentPlan(id);
+      if (!data) return;
       setApartmentId(data.id);
       setTitle(data.title);
       setStyle(data.state.style);
@@ -305,10 +314,9 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
   }
 
   async function deleteApartment(id: string) {
-    const response = await fetch(`/api/apartments/${id}`, { method: "DELETE" });
-    if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as { error?: string } | null;
-      setNotice(data?.error || "Устгаж чадсангүй.");
+    const error = await removeApartmentPlan(id);
+    if (error) {
+      setNotice(error);
       return;
     }
     await loadGallery();
@@ -339,7 +347,11 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
       </div>
 
       {!aiAvailable ? (
-        <p className="banner">Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна. Талбай, төлөвлөгөө, тавилгыг гараар үргэлжлүүлж болно.</p>
+        <p className="banner">
+          {STATIC_EXPORT
+            ? "Зураг шинжлэхийн тулд тохиргоонд өөрийн xAI түлхүүрийг оруулна уу. Талбай, төлөвлөгөө, тавилгыг гараар үргэлжлүүлж болно."
+            : "Зураг шинжлэх үйлчилгээ түлхүүр хүлээж байна. Талбай, төлөвлөгөө, тавилгыг гараар үргэлжлүүлж болно."}
+        </p>
       ) : (
         <p className="banner">AI үйлчилгээ ашиглах үед оруулсан өрөөний зургийг шинжилгээнд илгээнэ.</p>
       )}
@@ -584,7 +596,7 @@ export default function ApartmentApp({ onRoomMode }: { onRoomMode: () => void })
                     const href = safeStoreUrl(item.url);
                     return (
                       <article key={item.id} className="product">
-                        <img src={item.image} alt={item.name} loading="lazy" />
+                        <img src={assetPath(item.image)} alt={item.name} loading="lazy" />
                         <div>
                           <strong>{item.name}</strong>
                           <span>{item.store}</span>
